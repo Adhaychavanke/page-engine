@@ -1,0 +1,7 @@
+pillow
+requests
+numpy
+opencv-python-headless
+scenedetect
+librosa
+google-auth
