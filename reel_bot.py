@@ -278,7 +278,7 @@ def build_reel(theme, state, used, idx, out_path, rng):
     pieces, _ = beat_pieces(str(audio), MAX_LEN)
     bad = state.setdefault("bad_clips", [])
     paths = {}
-    for attempt in range(6):              # a clip that stutters is dropped and the shots are picked again
+    for attempt in range(20):             # a clip that stutters is dropped and the shots are picked again
         shots = [s for s in shots if s["file"] not in bad]
         chosen, key = pick_shots(shots, pieces, rng, used)
         fresh_bad = []
@@ -291,8 +291,8 @@ def build_reel(theme, state, used, idx, out_path, rng):
             break
         bad += fresh_bad
         print(f"Skipping {len(fresh_bad)} clip(s) that stutter (odd or variable frame rate), picking again")
-    else:
-        raise RuntimeError("too many stuttering clips in a row")
+    else:                                 # still unlucky: post anyway rather than miss the slot
+        print("Many stuttering clips in a row; using the last pick so the slot isn't missed")
     text = next_line(theme, state, rng)
     total = render(chosen, str(audio), text, str(out_path), paths)
     cats = {}
