@@ -261,6 +261,43 @@ def stutters(path):
     return not (steady and smooth)
 
 
+
+def choppy(path, start, length):
+    """True when the part of a clip we'd use shows repeated frames while the picture is moving
+    (what viewers call lag). Some clips say 30 fps but were made from 24/25 fps footage or have
+    frames doubled; the frame-rate check can't see that, this looks at the frames themselves."""
+    try:
+        import numpy as np
+        w, h = 96, 54
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(start), "-t", str(min(length, 3.0) + 0.2),
+                              "-i", str(path), "-vf", f"fps=30,scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
+                             capture_output=True, timeout=120).stdout
+        n = len(raw) // (w * h)
+        if n < 8:
+            return False
+        f = np.frombuffer(raw[:n * w * h], np.uint8).reshape(n, h, w).astype(np.float32)
+        d = np.abs(np.diff(f, axis=0)).mean(axis=(1, 2))
+        med = float(np.median(d))
+        parts, cur = [], []
+        for x in d:                       # split at cuts, so a cut between a slow and a fast shot isn't "lag"
+            if x > max(8 * med, 30):
+                parts, cur = parts + [cur], []
+            else:
+                cur.append(x)
+        parts.append(cur)
+        reps = total = 0
+        for a in parts:
+            a = np.array(a)
+            if len(a) < 6 or np.median(a) < 0.8:      # too short, or a still shot: repeats can't be seen
+                continue
+            local = np.array([np.median(a[max(0, i - 3):i + 4]) for i in range(len(a))])
+            reps += int((a < 0.2 * local).sum())
+            total += len(a)
+        return total > 0 and reps / total > 0.08
+    except Exception as e:
+        print(f"lag check skipped: {e}")
+        return False
+
 def eval_rate(x):
     a, _, b = x.partition("/")
     return float(a) / float(b or 1) if float(b or 1) else 0.0
@@ -285,7 +322,7 @@ def build_reel(theme, state, used, idx, out_path, rng):
         for fid in {s["file"] for s, _, _ in chosen}:
             if fid not in paths:
                 paths[fid] = str(download(fid, tmp / f"{fid}.mp4"))
-            if stutters(paths[fid]):
+            if stutters(paths[fid]) or any(choppy(paths[fid], st, ln) for sh, st, ln in chosen if sh["file"] == fid):
                 fresh_bad.append(fid)
         if not fresh_bad:
             break
